@@ -73,15 +73,32 @@ dynamically generate at runtime.")
   "Mapping between VM segment keyword and Hack ASM address keyword.")
 
 (defparameter +label-number+ 0)
-(defun new-label (base &optional number-override)
+(defun numbered-label (base &key override)
   "Create a new label from the provide BASE string and the label
-counter +label-number+. User NUMBER-OVERRIDE to provide fixed label number."
-  (let ((number (if number-override
-                    number-override
+counter +label-number+. Use OVERRIDE to provide fixed label number."
+  (let ((number (if override
+                    override
                     (prog1
                         +label-number+
                       (setf +label-number+ (+ +label-number+ 1))))))
     (format nil "~A~A" base number)))
+
+(defun function-label (label &key new
+                               (function (first *function-call-stack*)))
+  "Create a label using user-defined LABEL string plus FUNCTION. If no 
+value is provided for FUNCTION, take the first element of the 
+*function-call-stack* variable. Use NEW variable to indicate if it's a
+new label: e.g. new = (thisLabel), not new = @thisLabel"
+  ;; TODO: label character validation
+  (let ((base-name (cc function "$" label)))
+    (format-label base-name :new new)))
+
+(defun format-label (label &key new)
+  "Format the LABEL as either (label) or @label. Use the NEW boolean 
+to indicate if label is new or not. New Label = (label)"
+  (if new
+      (cc "(" label ")")
+      (cc "@" label)))
 
 (defun cc (&rest sequence)
   "Just a shorter concatenate function."
@@ -94,12 +111,12 @@ counter +label-number+. User NUMBER-OVERRIDE to provide fixed label number."
 (defun generate-predicate (vm-cmd)
   (let* ((asm-cmd (second (a-find vm-cmd +predicate-alist+)))
          (jump-cmd (cc "D;" asm-cmd))
-         (true-base (new-label (cc asm-cmd "_TRUE_")))
-         (end-base (new-label (cc asm-cmd "_END_")))
-         (at-true (cc "@" true-base))
-         (at-end (cc "@" end-base))
-         (true-label (cc "(" true-base ")"))
-         (end-label (cc "(" end-base ")")))
+         (true-base (numbered-label (cc asm-cmd "_TRUE_")))
+         (end-base (numbered-label (cc asm-cmd "_END_")))
+         (at-true (format-label true-base))
+         (at-end (format-label end-base))
+         (true-label (format-label true-base :new t))
+         (end-label (format-label end-base :new t)))
     (cmd-list +pop-to-d+ +dec-stack+ "A=M" "M=M-D" "D=M" at-true
               jump-cmd +sp-address+ "M=0" at-end "0;JMP" true-label
               +sp-address+ "M=-1" end-label +inc-stack+)))
@@ -115,8 +132,8 @@ counter +label-number+. User NUMBER-OVERRIDE to provide fixed label number."
   "Return ASM instructions to get the address at the POINTER
 address plus I."
   (if (equalp i "0")
-      (cmd-list (cc "@" pointer) "A=M")
-      (cmd-list (cc "@" i) "D=A" (cc "@" pointer) "A=M" "A=D+A")))
+      (cmd-list (format-label pointer) "A=M")
+      (cmd-list (format-label i) "D=A" (format-label pointer) "A=M" "A=D+A")))
 
 (defun pointer-name (number)
   "Translate pointer number into either this or that."
@@ -137,7 +154,7 @@ address plus I."
          (a2 (arg2 command :C_PUSH))
          (segment (second (a-find a1 +segment-alist+))))
     (cond ((equalp a1 "constant")
-           (cmd-list (cc "@" a2) "D=A" +push-d+))
+           (cmd-list (format-label a2) "D=A" +push-d+))
           (segment
            (cmd-list (segment-address segment a2) "D=M" +push-d+))
           ((equalp a1 "pointer")
@@ -163,30 +180,18 @@ address plus I."
            (cmd-list +pop-to-d+ (static-name a2) "M=D"))
           (t (error "Cannot pop to unknown segment type ~A" a1)))))
 
-(defun make-function-label (label &key new
-                                    (function (first *function-call-stack*)))
-  "Create a label using user-defined LABEL string plus FUNCTION. If no 
-value is provided for FUNCTION, take the first element of the 
-*function-call-stack* variable. Use NEW variable to indicate if it's a
-new label: e.g. new = (thisLabel), not new = @thisLabel"
-  ;; TODO: label character validation
-  (let ((base-name (cc function "$" label)))
-    (if new
-        (cc "(" base-name ")")
-        (cc "@" base-name))))
-
 (defun translate-label (command)
   (let ((name (arg1 command :C_LABEL)))
-    (list (make-function-label name :new t))))
+    (list (function-label name :new t))))
 
 (defun translate-goto (command)
   (let* ((name (arg1 command :C_GOTO))
-         (label (make-function-label name)))
+         (label (function-label name)))
     (cmd-list label "0;JMP")))
 
 (defun translate-if (command)
   (let* ((name (arg1 command :C_GOTO))
-         (label (make-function-label name)))
+         (label (function-label name)))
     (cmd-list +pop-to-d+ label "D;JNE")))
 
 (defun translate-function (command)

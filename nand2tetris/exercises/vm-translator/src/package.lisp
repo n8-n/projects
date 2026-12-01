@@ -5,6 +5,11 @@
            process-and-split-line
            get-command-type
            arg1
-           arg2))
+           arg2
+           numbered-label
+           function-label
+           format-label
+           cc
+           a-find))
 
 (in-package #:translator)

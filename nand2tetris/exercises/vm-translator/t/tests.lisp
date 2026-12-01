@@ -6,7 +6,8 @@
 (in-package :vm-test)
 
 (defun run-tests ()
-  (run! 'parser-tests))
+  (run! 'parser-tests)
+  (run! 'writer-tests))
 
 (def-suite parser-tests)
 (in-suite parser-tests)
@@ -14,7 +15,10 @@
 (test process-and-split-line
   (is-false (process-and-split-line "    "))
   (is-false (process-and-split-line "// this is a comment line"))
-  (is-true (process-and-split-line "push constant 0")))
+  (is (equal (process-and-split-line "push constant 0")
+             '("push" "constant" "0")))
+  (is (equal (process-and-split-line "   pop    constant  2      // comment")
+             '("pop" "constant" "2" "//" "comment"))))
 
 (test valid-length
   (is-true (valid-length-p '("push" "constant" "0") 3))
@@ -33,8 +37,7 @@
   (is (equal :C_IF (get-command-type "if-goto hello")))
   (is (equal :C_FUNCTION (get-command-type "function foo 2")))
   (is (equal :C_CALL (get-command-type "call foo 3")))
-  (is (equal :C_RETURN (get-command-type "return")))
-  )
+  (is (equal :C_RETURN (get-command-type "return"))))
 
 (test arg1
   (is (equal "add" (arg1 '("add" "//comment") :C_ARITHMETIC)))
@@ -43,3 +46,16 @@
 (test arg1-unsupported
   (signals simple-error
     (arg1 '("return") :C_RETURN)))
+
+
+(def-suite writer-tests)
+(in-suite writer-tests)
+
+(test label-generation
+  (is (equal "hello10" (numbered-label "hello" :override 10)))
+  (is (equal "(foo$test)" (function-label "test" :function "foo" :new t)))
+  (is (equal "@foo$test" (function-label "test" :function "foo"))))
+
+(test concat
+  (is (equal "abcd" (cc "a" "b" "c" "d"))))
+
