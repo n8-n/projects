@@ -30,6 +30,10 @@ list of strings. Function will flatten sublists."
                      (wrap x2))))
       (reduce #'wrap-append cmds))))
 
+(defun flatten (lists)
+  "Flatten a list of lists."
+  (reduce 'append lists))
+
 (defparameter +pop-to-d+
   (cmd-list +dec-stack+ "A=M" "D=M")
   "Commands to pop from top of stack to D register.")
@@ -195,13 +199,39 @@ address plus I."
     (cmd-list +pop-to-d+ label "D;JNE")))
 
 (defun translate-function (command)
-  'todo)
+  (let* ((name (arg1 command :C_FUNCTION))
+         (num-args (parse-integer (arg2 command :C_FUNCTION)))
+         (push-zero (cmd-list "D=0" +push-d+))
+         (zeros-cmds (loop repeat num-args
+                           collect push-zero)))
+    (prog1 
+        (cmd-list (format-label name :new t)
+                  (flatten zeros-cmds))
+      (push name *function-call-stack*))))
 
 (defun translate-return (command)
   'todo)
 
+(defun push-address (address-name)
+  "Push the value of the specified ADDRESS-NAME. No need to
+add the @ prefix."
+  (let ((address (format-label address-name)))
+    (cmd-list address "D=A" +push-d+)))
+
 (defun translate-call (command)
-  'todo)
+  (let* ((name (arg1 command :C_CALL))
+         (func-address (format-label name))
+         (num-args (parse-integer (arg2 command :C_CALL)))
+         (arg-minus (format-label (write-to-string (+ num-args 5))))
+         (return-address (numbered-label
+                          (cc (first *function-call-stack*) "-return")))
+         (pushes (loop for l in `(,return-address "LCL" "ARG" "THIS" "THAT")
+                       collect (push-address l))))
+    (cmd-list (flatten pushes)
+              arg-minus "D=A" "@SP" "D=A-D" "@ARG" "A=D"
+              "@SP" "D=A" "@LCL" "M=D"
+              func-address "0;JMP"
+              (format-label return-address :new t))))
 
 (defun translate-vm-command (line)
   "Translates the VM command into the equivalent assembly commands.
@@ -247,8 +277,7 @@ Sets Stack Pointer to 256, then calls Sys.init function."
   (dolist (i l) (format t "~A~%" i)))
 
 (defun translate-list (vm-cmd-list)
-  (reduce #'append
-          (mapcar #'translate-vm-command vm-cmd-list)))
+  (flatten (mapcar #'translate-vm-command vm-cmd-list)))
 
 (defun translate-print (&rest vm-cmd-list)
   (print-cmd-list (translate-list vm-cmd-list)))
