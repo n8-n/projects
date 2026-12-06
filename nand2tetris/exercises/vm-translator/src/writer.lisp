@@ -132,12 +132,29 @@ to indicate if label is new or not. New Label = (label)"
           ((a-find cmd +predicate-alist+) (generate-predicate cmd))
           (t (error "Unknown arithmetic command ~A" command)))))
 
-(defun segment-address (pointer i)
+(defun segment-address-plus (pointer i)
+  "ASM instructions for the address at the POINTER
+plus I."
+  (segment-address pointer i "+"))
+
+(defun segment-address-minus (pointer i)
+  "ASM instructions for the address at the POINTER
+minus I."
+  (segment-address pointer i "-"))
+
+(defun segment-address (pointer i operand)
   "Return ASM instructions to get the address at the POINTER
-address plus I."
-  (if (equalp i "0")
-      (cmd-list (format-label pointer) "A=M")
-      (cmd-list (format-label i) "D=A" (format-label pointer) "A=M" "A=D+A")))
+address plus or minus I.
+POINTER can have @ char in front or not.
+I can be a string or an integer."
+  (let ((operation (cc "A=A" operand "D"))
+        (at-pointer (if (eql #\@ (char pointer 0))
+                        pointer
+                        (format-label pointer)))
+        (i-string (if (stringp i) i (write-to-string i))))
+    (if (equalp i-string "0")
+        (cmd-list at-pointer "A=M")
+        (cmd-list (format-label i-string) "D=A" at-pointer "A=M" operation))))
 
 (defun pointer-name (number)
   "Translate pointer number into either this or that."
@@ -160,7 +177,7 @@ address plus I."
     (cond ((equalp a1 "constant")
            (cmd-list (format-label a2) "D=A" +push-d+))
           (segment
-           (cmd-list (segment-address segment a2) "D=M" +push-d+))
+           (cmd-list (segment-address-plus segment a2) "D=M" +push-d+))
           ((equalp a1 "pointer")
            (cmd-list (pointer-name a2) "D=M" +push-d+))
           ((equalp a1 "temp")
@@ -174,7 +191,7 @@ address plus I."
          (a2 (arg2 command :C_PUSH))
          (segment (second (a-find a1 +segment-alist+))))
     (cond (segment
-           (cmd-list (segment-address segment a2) "D=A" "@R13" "M=D"
+           (cmd-list (segment-address-plus segment a2) "D=A" "@R13" "M=D"
                      +pop-to-d+ "@R13" "A=M" "M=D"))
           ((equalp a1 "pointer")
            (cmd-list +pop-to-d+ (pointer-name a2) "M=D"))
@@ -209,14 +226,32 @@ address plus I."
                   (flatten zeros-cmds))
       (push name *function-call-stack*))))
 
-(defun translate-return (command)
-  'todo)
+(defun translate-return ()
+  (let* ((frame "@R13")
+         (ret "@R14")
+         ;; probably a more efficient way to do this
+         ;; i.e. decrement address value in FRAME rather than lookup every time
+         (frame-refers
+           (loop for p in `(,ret "THAT" "THIS" "ARG" "LCL")
+                 for i from 1
+                 collect (cmd-list (segment-address-minus frame i)
+                                   "D=M" p "M=D"))))
+    (prog1
+        (cmd-list "@LCL" "D=A" frame "M=D"
+                  (first frame-refers)
+                  +pop-to-d+ "@ARG" "A=M" "M=D"
+                  (segment-address-plus "ARG" 1) "D=A" "@SP" "M=D"
+                  (reduce 'append (subseq frame-refers 1))
+                  ret "A=M" "0;JMP")
+      (pop *function-call-stack*))))
 
 (defun push-address (address-name)
   "Push the value of the specified ADDRESS-NAME. No need to
 add the @ prefix."
   (let ((address (format-label address-name)))
     (cmd-list address "D=A" +push-d+)))
+
+
 
 (defun translate-call (command)
   (let* ((name (arg1 command :C_CALL))
@@ -247,7 +282,7 @@ LINE is expected to be a single string. Returns a list of ASM string commands."
           (:C_GOTO (translate-goto command))
           (:C_IF (translate-if command))
           (:C_FUNCTION (translate-function command))
-          (:C_RETURN (translate-return command))
+          (:C_RETURN (translate-return))
           (:C_CALL (translate-call command))
           (t (error "Cannot translate unknown command type: ~A~%" line)))))))
 
