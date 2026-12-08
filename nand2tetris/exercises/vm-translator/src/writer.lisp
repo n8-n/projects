@@ -135,19 +135,19 @@ to indicate if label is new or not. New Label = (label)"
 (defun segment-address-plus (pointer i)
   "ASM instructions for the address at the POINTER
 plus I."
-  (segment-address pointer i "+"))
+  (segment-address pointer i "D+A"))
 
 (defun segment-address-minus (pointer i)
   "ASM instructions for the address at the POINTER
 minus I."
-  (segment-address pointer i "-"))
+  (segment-address pointer i "A-D"))
 
 (defun segment-address (pointer i operand)
   "Return ASM instructions to get the address at the POINTER
 address plus or minus I.
 POINTER can have @ char in front or not.
 I can be a string or an integer."
-  (let ((operation (cc "A=A" operand "D"))
+  (let ((operation (cc "A=" operand))
         (at-pointer (if (eql #\@ (char pointer 0))
                         pointer
                         (format-label pointer)))
@@ -229,19 +229,17 @@ I can be a string or an integer."
 (defun translate-return ()
   (let* ((frame "@R13")
          (ret "@R14")
-         ;; probably a more efficient way to do this
-         ;; i.e. decrement address value in FRAME rather than lookup every time
          (frame-refers
-           (loop for p in `(,ret "THAT" "THIS" "ARG" "LCL")
+           (loop for p in `("@THAT" "@THIS" "@ARG" "@LCL" ,ret)
                  for i from 1
                  collect (cmd-list (segment-address-minus frame i)
                                    "D=M" p "M=D"))))
     (prog1
-        (cmd-list "@LCL" "D=A" frame "M=D"
-                  (first frame-refers)
+        (cmd-list "@LCL" "D=M" frame "M=D"
+                  (first (last frame-refers))
                   +pop-to-d+ "@ARG" "A=M" "M=D"
                   (segment-address-plus "ARG" 1) "D=A" "@SP" "M=D"
-                  (reduce 'append (subseq frame-refers 1))
+                  (reduce 'append (subseq frame-refers 0 4))
                   ret "A=M" "0;JMP")
       (pop *function-call-stack*))))
 
