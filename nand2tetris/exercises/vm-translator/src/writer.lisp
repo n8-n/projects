@@ -257,7 +257,7 @@ add the @ prefix."
          (num-args (parse-integer (arg2 command :C_CALL)))
          (arg-minus (format-label (write-to-string (+ num-args 5))))
          (return-address (numbered-label
-                          (cc (first *function-call-stack*) "-return")))
+                          (cc (first *function-call-stack*) "_return")))
          (pushes (loop for l in `(,return-address "LCL" "ARG" "THIS" "THAT")
                        collect (push-address l))))
     (cmd-list (flatten pushes)
@@ -295,10 +295,15 @@ Sets Stack Pointer to 256, then calls Sys.init function."
   (with-open-file (f output :direction :output
                             :if-exists :supersede
                             :if-does-not-exist :create)
+    (write-line "// initialisation" f)
+    (dolist (asm-cmd (init-commands))
+      (when asm-cmd
+        (write-line asm-cmd f)))
     (dolist (vm-file input-files)
       (let ((contents (read-vm-file vm-file))
             (in-progress-file (pathname-name vm-file)))
         (setf *current-file* in-progress-file)
+        (write-line (cc "// " in-progress-file) f)
         (dolist (line contents)
           (let ((cmds (translate-vm-command line)))
             (dolist (asm-cmd cmds)
