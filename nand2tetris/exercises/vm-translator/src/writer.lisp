@@ -243,11 +243,11 @@ I can be a string or an integer."
                   ret "A=M" "0;JMP")
       (pop *function-call-stack*))))
 
-(defun push-address (address-name)
+(defun push-value-at-address (address-name)
   "Push the value of the specified ADDRESS-NAME. No need to
 add the @ prefix."
   (let ((address (format-label address-name)))
-    (cmd-list address "D=A" +push-d+)))
+    (cmd-list address "D=M" +push-d+)))
 
 
 
@@ -258,11 +258,13 @@ add the @ prefix."
          (arg-minus (format-label (write-to-string (+ num-args 5))))
          (return-address (numbered-label
                           (cc (first *function-call-stack*) "_return")))
-         (pushes (loop for l in `(,return-address "LCL" "ARG" "THIS" "THAT")
-                       collect (push-address l))))
-    (cmd-list (flatten pushes)
-              arg-minus "D=A" "@SP" "D=A-D" "@ARG" "A=D"
-              "@SP" "D=A" "@LCL" "M=D"
+         (push-return (cmd-list (format-label return-address) "D=A" +push-d+))
+         (pushes (loop for l in `("LCL" "ARG" "THIS" "THAT")
+                       collect (push-value-at-address l))))
+    (cmd-list push-return
+              (flatten pushes)
+              arg-minus "D=A" "@SP" "D=M-D" "@ARG" "M=D"
+              "@SP" "D=M" "@LCL" "M=D"
               func-address "0;JMP"
               (format-label return-address :new t))))
 
