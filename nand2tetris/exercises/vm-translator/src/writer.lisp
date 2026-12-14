@@ -4,10 +4,8 @@
 (defparameter *current-file* "NONE"
   "Name of current VM file being translated.")
 
-(defparameter *function-call-stack* '("init")
-  "Stack that keeps track of current function name.
-Push new function name when we enter a new function, then
-pop on a return.")
+(defparameter *current-function* "base"
+  "Name of current function being translated.")
 
 (defparameter +inc-stack+ '("@SP" "M=M+1")
   "Commands to increment stack pointer.")
@@ -88,10 +86,10 @@ counter +label-number+. Use OVERRIDE to provide fixed label number."
     (format nil "~A~A" base number)))
 
 (defun function-label (label &key new
-                               (function (first *function-call-stack*)))
+                               (function *current-function*))
   "Create a label using user-defined LABEL string plus FUNCTION. If no 
-value is provided for FUNCTION, take the first element of the 
-*function-call-stack* variable. Use NEW variable to indicate if it's a
+value is provided for FUNCTION, take the *current-function* variable. 
+Use NEW variable to indicate if it's a
 new label: e.g. new = (thisLabel), not new = @thisLabel"
   ;; TODO: label character validation
   (let ((base-name (cc function "$" label)))
@@ -224,7 +222,7 @@ I can be a string or an integer."
     (prog1 
         (cmd-list (format-label name :new t)
                   (flatten zeros-cmds))
-      (push name *function-call-stack*))))
+      (setf *current-function* name))))
 
 (defun translate-return ()
   (let* ((frame "@R13")
@@ -239,9 +237,8 @@ I can be a string or an integer."
                   (first (last frame-refers))
                   +pop-to-d+ "@ARG" "A=M" "M=D"
                   (segment-address-plus "ARG" 1) "D=A" "@SP" "M=D"
-                  (reduce 'append (subseq frame-refers 0 4))
-                  ret "A=M" "0;JMP")
-      (pop *function-call-stack*))))
+                  (flatten (subseq frame-refers 0 4))
+                  ret "A=M" "0;JMP"))))
 
 (defun push-value-at-address (address-name)
   "Push the value of the specified ADDRESS-NAME. No need to
@@ -249,15 +246,13 @@ add the @ prefix."
   (let ((address (format-label address-name)))
     (cmd-list address "D=M" +push-d+)))
 
-
-
 (defun translate-call (command)
   (let* ((name (arg1 command :C_CALL))
          (func-address (format-label name))
          (num-args (parse-integer (arg2 command :C_CALL)))
          (arg-minus (format-label (write-to-string (+ num-args 5))))
          (return-address (numbered-label
-                          (cc (first *function-call-stack*) "_return")))
+                          (cc *current-function* "_return")))
          (push-return (cmd-list (format-label return-address) "D=A" +push-d+))
          (pushes (loop for l in `("LCL" "ARG" "THIS" "THAT")
                        collect (push-value-at-address l))))
